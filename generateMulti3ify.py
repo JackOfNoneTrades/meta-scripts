@@ -1,7 +1,8 @@
 """Generate lwjgl3ify (1.7.10) and Cleanroom (1.12.2) profiles.
 
 Ported from https://github.com/AngelicIndustries/multi3ify. Must run after
-generateMojang.py and generateForge.py, and before index.py.
+generateMojang.py, generateForge.py and generateLiteloader.py, and before
+index.py. Copyright 2026 jack (JackOfNoneTrades), MS-PL.
 
 Each integration publishes three things:
 - a Minecraft alias (1.7.10-lwjgl3ify / 1.12.2-cleanroom) whose payload version
@@ -10,6 +11,10 @@ Each integration publishes three things:
 - a dedicated runtime component with `latest` and pinned numbered versions.
 All runtime libraries and Java requirements live in the runtime component, so
 vanilla LWJGL 2 / Java 8 never mix with a modern runtime.
+
+lwjgl3ify also gets LiteLoader: a com.mumfrey.liteloader version that only
+tells the helper to install LiteLoader and LiteloaderLoader as mods, and a
+1.7.10-lwjgl3ify-liteloader Minecraft alias that brings it in for new instances.
 """
 import copy
 import glob
@@ -26,6 +31,8 @@ from meta.common.multi3ify import (
     BOOTSTRAP_CLASS, BOOTSTRAP_VERSION, BOOTSTRAP_GROUP_PATH, BOOTSTRAP_MAVEN_DIR,
     CLEANROOM_DIR, CLEANROOM_UID, CLEANROOM_MC_VERSION, CLEANROOM_GAME_VERSION, CLEANROOM_BRIDGE_VERSION,
     CLEANROOM_MAIN_CLASS, CLEANROOM_JAVA_NAMES, CLEANROOM_LWJGL2_LIBRARIES, PATCH_FIELDS,
+    UNIMIXINS_DIR, LITELOADERLOADER_DIR, LITELOADER_UID, LITELOADER_VERSION, LITELOADER_MC_VERSION,
+    LITELOADER_URL, LITELOADER_SHA256,
 )
 from meta.model import MetaPackage
 
@@ -118,7 +125,14 @@ def bootstrap_library(base_url):
                                        "sha1": hashlib.sha1(data).hexdigest(), "size": len(data)}}}
 
 
-def lwjgl3ify_document(profile, latest_forge, bootstrap):
+def newest_helper_mod(directory):
+    mods = load_profiles(directory, lwjgl3ify_key)
+    if not mods:
+        raise ValueError(f"No release in upstream/{directory}; run updateMulti3ify.py")
+    return mods[0]
+
+
+def lwjgl3ify_document(profile, latest_forge, bootstrap, unimixins):
     patches = profile["patches"]
     forge = next(p for p in patches if p["uid"] == "net.minecraftforge")
     minecraft = next(p for p in patches if p["uid"] == "net.minecraft")
@@ -150,8 +164,28 @@ def lwjgl3ify_document(profile, latest_forge, bootstrap):
     document["libraries"].append(copy.deepcopy(bootstrap))
     document["+jvmArgs"].extend([f"-Dmulti3ify.modUrl={profile['modUrl']}",
                                  f"-Dmulti3ify.modSha256={profile['modSha256']}",
+                                 f"-Dmulti3ify.unimixinsUrl={unimixins['url']}",
+                                 f"-Dmulti3ify.unimixinsSha256={unimixins['sha256']}",
                                  f"-Dmulti3ify.delegate={delegate}"])
     return document
+
+
+def liteloader_document(liteloaderloader):
+    """A LiteLoader choice for lwjgl3ify instances in the Install Loader dialog.
+
+    It adds no libraries, tweakers or main class, and it is not recommended:
+    the dialog can't tell lwjgl3ify instances from ordinary ones. Volatile, so
+    switching Minecraft away from the -liteloader alias removes it again.
+    """
+    return {"formatVersion": 1, "uid": LITELOADER_UID, "version": LITELOADER_VERSION,
+            "name": "LiteLoader (lwjgl3ify)", "order": 10, "volatile": True,
+            "releaseTime": liteloaderloader["releaseTime"], "type": "release",
+            "requires": [{"uid": "net.minecraft", "equals": LWJGL3IFY_GAME_VERSION},
+                         {"uid": LWJGL3IFY_UID, "suggests": "latest"}],
+            "+jvmArgs": [f"-Dmulti3ify.liteloaderUrl={LITELOADER_URL}",
+                         f"-Dmulti3ify.liteloaderSha256={LITELOADER_SHA256}",
+                         f"-Dmulti3ify.liteloaderloaderUrl={liteloaderloader['url']}",
+                         f"-Dmulti3ify.liteloaderloaderSha256={liteloaderloader['sha256']}"]}
 
 
 def generate_lwjgl3ify():
@@ -165,7 +199,9 @@ def generate_lwjgl3ify():
         return
     latest_forge = latest_forge_1710()
     bootstrap = bootstrap_library(base_url)
-    documents = [lwjgl3ify_document(p, latest_forge, bootstrap) for p in profiles]
+    unimixins = newest_helper_mod(UNIMIXINS_DIR)
+    liteloaderloader = newest_helper_mod(LITELOADERLOADER_DIR)
+    documents = [lwjgl3ify_document(p, latest_forge, bootstrap, unimixins) for p in profiles]
     latest = copy.deepcopy(documents[0])
     latest["version"] = "latest"
     release_time = profiles[0]["releaseTime"]
@@ -177,16 +213,24 @@ def generate_lwjgl3ify():
     # multi3ify uses `suggests` for the 1.7.10 bridge.
     minecraft["requires"] = [{"uid": "net.minecraftforge", "suggests": bridge["version"]}]
     minecraft["order"] = base.get("order", -2)
+    with_liteloader = copy.deepcopy(minecraft)
+    with_liteloader["name"] = "Minecraft 1.7.10 + lwjgl3ify + LiteLoader"
+    with_liteloader["requires"].append({"uid": LITELOADER_UID, "suggests": LITELOADER_VERSION})
 
     check_alias_free("net.minecraftforge", bridge["version"])
     check_alias_free("net.minecraft", LWJGL3IFY_MC_VERSION)
+    check_alias_free("net.minecraft", LITELOADER_MC_VERSION)
+    check_alias_free(LITELOADER_UID, LITELOADER_VERSION)
     for document in [latest, *documents]:
         write_json(LWJGL3IFY_UID, document["version"], document)
     write_package(LWJGL3IFY_UID, "lwjgl3ify", "LWJGL 3 and modern Java for Minecraft 1.7.10",
                   "https://github.com/GTNewHorizons/lwjgl3ify")
     write_json("net.minecraftforge", bridge["version"], bridge)
     write_json("net.minecraft", LWJGL3IFY_MC_VERSION, minecraft)
-    print(f"Generated lwjgl3ify {', '.join(p['version'] for p in profiles)} (latest {profiles[0]['version']})")
+    write_json("net.minecraft", LITELOADER_MC_VERSION, with_liteloader)
+    write_json(LITELOADER_UID, LITELOADER_VERSION, liteloader_document(liteloaderloader))
+    print(f"Generated lwjgl3ify {', '.join(p['version'] for p in profiles)} (latest {profiles[0]['version']}) "
+          f"with UniMixins {unimixins['version']} and LiteloaderLoader {liteloaderloader['version']}")
 
 
 # Cleanroom
@@ -353,8 +397,9 @@ def generate_cleanroom():
 
 def main():
     # Remove stale output so a reprocessed run can't trip the overwrite guards.
-    for uid, version in (("net.minecraft", LWJGL3IFY_MC_VERSION), ("net.minecraft", CLEANROOM_MC_VERSION),
-                         ("net.minecraftforge", CLEANROOM_BRIDGE_VERSION)):
+    for uid, version in (("net.minecraft", LWJGL3IFY_MC_VERSION), ("net.minecraft", LITELOADER_MC_VERSION),
+                         ("net.minecraft", CLEANROOM_MC_VERSION), ("net.minecraftforge", CLEANROOM_BRIDGE_VERSION),
+                         (LITELOADER_UID, LITELOADER_VERSION)):
         path = os.path.join(PMC_DIR, uid, f"{version}.json")
         if os.path.exists(path):
             os.remove(path)

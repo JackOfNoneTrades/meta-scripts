@@ -20,12 +20,14 @@ Make sure it's the same as your host instance.
 
 ## lwjgl3ify and Cleanroom profiles
 `updateMulti3ify.py` and `generateMulti3ify.py` port [multi3ify](https://github.com/AngelicIndustries/multi3ify).
-They publish two extra Minecraft versions:
+They publish three extra Minecraft versions:
 
-- `1.7.10-lwjgl3ify`: Forge 1.7.10 with [lwjgl3ify](https://github.com/GTNewHorizons/lwjgl3ify). Users add [UniMixins](https://github.com/LegacyModdingMC/UniMixins/releases) to `mods` themselves.
+- `1.7.10-lwjgl3ify`: Forge 1.7.10 with [lwjgl3ify](https://github.com/GTNewHorizons/lwjgl3ify). A helper installs lwjgl3ify and the newest [UniMixins](https://github.com/LegacyModdingMC/UniMixins) into `mods` at launch.
+- `1.7.10-lwjgl3ify-liteloader`: the same, plus LiteLoader and [LiteloaderLoader](https://github.com/Midnight145/LiteloaderLoader), which lwjgl3ify needs to run LiteLoader.
 - `1.12.2-cleanroom`: [Cleanroom](https://github.com/CleanroomMC/Cleanroom). Users add Fugue and Scalar Legacy for conventional Forge packs.
 
-Pick either version with **Mod Loader -> None**. The `lwjgl3ify` and `Cleanroom` components offer `latest` plus pinned releases.
+Pick any of them with **Mod Loader -> None**. The `lwjgl3ify` and `Cleanroom` components offer `latest` plus pinned releases.
+An existing `1.7.10-lwjgl3ify` instance gets LiteLoader from **Install Loader -> LiteLoader -> `1.7.10_04-lwjgl3ify`**, not the recommended `1.7.10_04`.
 
 The lwjgl3ify profiles need `META_BASE_URL` in `config/config_local.sh`, set to the public URL of the deployed `v1` folder.
 They are skipped without it. Their helper jar (`static/multi3ify/`) is served from `maven/` under that URL.

@@ -3,6 +3,8 @@
 Ported from https://github.com/AngelicIndustries/multi3ify. Each processed
 release is stored once; a later run refuses to silently change a release whose
 upstream assets were replaced with different contents.
+
+Copyright 2026 jack (JackOfNoneTrades), MS-PL.
 """
 import hashlib
 import io
@@ -18,12 +20,16 @@ from meta.common import upstream_path, ensure_upstream_dir
 from meta.common.multi3ify import (
     LWJGL3IFY_DIR, LWJGL3IFY_RELEASES_API, LWJGL3IFY_MINIMUM, LWJGL3IFY_PATCH_UIDS,
     CLEANROOM_DIR, CLEANROOM_RELEASES_API, CLEANROOM_MINIMUM, CLEANROOM_LWJGL2_LIBRARIES,
+    UNIMIXINS_DIR, UNIMIXINS_RELEASES_API, UNIMIXINS_PLUGIN,
+    LITELOADERLOADER_DIR, LITELOADERLOADER_RELEASES_API, LITELOADERLOADER_PLUGIN,
 )
 
 UPSTREAM_DIR = upstream_path()
 
 ensure_upstream_dir(LWJGL3IFY_DIR)
 ensure_upstream_dir(CLEANROOM_DIR)
+ensure_upstream_dir(UNIMIXINS_DIR)
+ensure_upstream_dir(LITELOADERLOADER_DIR)
 
 sess = requests.Session()
 sess.headers["User-Agent"] = "meta-scripts-multi3ify"
@@ -157,6 +163,30 @@ def process_lwjgl3ify(release, version, assets):
             "modUrl": assets[1]["browser_download_url"], "modSha256": sha256(mod)}
 
 
+def manifest_attributes(data):
+    """Main attributes of a jar manifest, with continuation lines joined."""
+    text = data.decode("utf-8").replace("\r\n", "\n").replace("\n ", "")
+    return dict(line.split(": ", 1) for line in text.split("\n\n", 1)[0].splitlines() if ": " in line)
+
+
+def process_helper_mod(release, version, assets, plugin):
+    data = asset_bytes(assets[0])
+    with zipfile.ZipFile(io.BytesIO(data)) as jar:
+        if manifest_attributes(jar.read("META-INF/MANIFEST.MF")).get("FMLCorePlugin") != plugin:
+            raise ValueError(f"{assets[0]['name']} does not provide {plugin}")
+    return {"version": version, "releaseTime": release["published_at"],
+            "url": assets[0]["browser_download_url"], "sha256": sha256(data)}
+
+
+def store_newest_helper_mod(directory, api, asset_name, plugin):
+    """Store the newest stable release of a mod the lwjgl3ify helper installs."""
+    release = max(github_releases(api, r"\d+\.\d+\.\d+", lwjgl3ify_key, "0.0.0"),
+                  key=lambda r: lwjgl3ify_key(r["tag_name"].removeprefix("v")))
+    version = release["tag_name"].removeprefix("v")
+    assets = required_assets(release, [asset_name(release["tag_name"])])
+    store(directory, version, assets, lambda: process_helper_mod(release, version, assets, plugin))
+
+
 def cleanroom_key(version):
     match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(-alpha)?", version)
     if not match:
@@ -237,6 +267,10 @@ def main():
         assets = required_assets(release, [f"lwjgl3ify-{version}{s}"
                                            for s in ("-multimc.zip", ".jar", "-forgePatches.jar")])
         store(LWJGL3IFY_DIR, version, assets, lambda: process_lwjgl3ify(release, version, assets))
+    store_newest_helper_mod(UNIMIXINS_DIR, UNIMIXINS_RELEASES_API,
+                            lambda tag: f"+unimixins-all-1.7.10-{tag}.jar", UNIMIXINS_PLUGIN)
+    store_newest_helper_mod(LITELOADERLOADER_DIR, LITELOADERLOADER_RELEASES_API,
+                            lambda tag: f"liteloaderloader-{tag}.jar", LITELOADERLOADER_PLUGIN)
 
     minimum = os.environ.get("CLEANROOM_MIN_VERSION", CLEANROOM_MINIMUM)
     if cleanroom_key(minimum) < cleanroom_key(CLEANROOM_MINIMUM):

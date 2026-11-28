@@ -56,7 +56,7 @@ if [ "${DEPLOY_TO_GIT}" = true ] ; then
     upstream_git add fabric/loader-installer-json/*.json fabric/meta-v2/*.json fabric/jars/*.json || fail_in
     upstream_git add quilt/loader-installer-json/*.json quilt/meta-v3/*.json quilt/jars/*.json || fail_in
     upstream_git add liteloader/*.json || fail_in
-    upstream_git add multi3ify/lwjgl3ify/*.json multi3ify/cleanroom/*.json || fail_in
+    upstream_git add multi3ify/lwjgl3ify/*.json multi3ify/cleanroom/*.json multi3ify/unimixins/*.json multi3ify/liteloaderloader/*.json || fail_in
     if ! upstream_git diff --cached --exit-code ; then
         upstream_git commit -a -m "Update ${currentDate}" || fail_in
         upstream_git push || exit 1
